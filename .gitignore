@@ -1,0 +1,31 @@
+# Private inputs and generated artifacts
+data/
+runs/
+experts/
+*.csv
+*.parquet
+*.npz
+*.npy
+*.pt
+!checkpoints/dji_seed45.pt
+*.pth
+*.pkl
+*.log
+*.zip
+.env
+.env.*
+*.pem
+*.key
+
+# Python and editor state
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.DS_Store
+.vscode/
+.idea/
