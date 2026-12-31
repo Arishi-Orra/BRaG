@@ -1,0 +1,45 @@
+{
+  "seed": 45,
+  "market": "Dow30",
+  "data": {
+    "first": "2024-01-02",
+    "last": "2025-09-29",
+    "dates": 437,
+    "unavailable": []
+  },
+  "test_fingerprint": "de858b6ffa850bb051cb9d019ef1674b86b14b32c413f42bb9ad27c9ed6e4dde",
+  "checkpoint_sha256": "025c252ea973c1bc0f1e14410e6a92bbae7e99a33c3e9ca570174d33335ea4c2",
+  "metrics": {
+    "cumulative_return_pct": 54.379030300539014,
+    "annualized_return_pct": 28.528838259122335,
+    "sharpe": 1.8171048176451026,
+    "max_drawdown_pct": 10.606764959582282,
+    "win_ratio_pct": 88.65710560625814,
+    "closed_trades": 767,
+    "decisions": 436,
+    "triggers": 38,
+    "physical_violations": 436,
+    "projections": 404,
+    "infeasible": 32,
+    "drawdown_breach_days": 0,
+    "max_excess_pp": 0.0,
+    "calmar": 2.6896832698596764,
+    "sortino": 2.860413640270467,
+    "volatility_pct": 14.385987789007615,
+    "final_nav": 1543790.3030053899,
+    "total_fees": 7688.504287548065,
+    "winning_sales": 680,
+    "positive_days": 239,
+    "post_cbf": 32,
+    "post_financial": 0,
+    "realized_condition": 7,
+    "unique_requests": 1,
+    "unique_fills": 318
+  },
+  "development_fingerprint": "48d168ce0e1a8a413def0a2148d5824a250f24a3a43c83c471691e8792f920df",
+  "trace_sha256": {
+    "requested.csv": "45931c0abe52dbf632871ab6cab23a4568fb0411b13cb8fba6672e94afd2332b",
+    "filled.csv": "ad522cb28e43a7fde11ab765b8c8e794ed2a84beb9fb3170e6a15ec0cd74bb55",
+    "transitions.csv": "d45a602cc7aa4e5e3c1e1ab4d6a8d3d95ebc0125932e638dbcb4c9d3a623882b"
+  }
+}
