@@ -7,7 +7,7 @@ experts/
 *.npz
 *.npy
 *.pt
-!checkpoints/dji_seed45.pt
+!checkpoints/policy.pt
 *.pth
 *.pkl
 *.log
