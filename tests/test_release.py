@@ -2,6 +2,7 @@
 
 import itertools
 import json
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -12,10 +13,11 @@ import numpy as np
 import pandas as pd
 import torch
 
+from brag.__main__ import main
 from brag.cover import integer_cover
 from brag.experiment import digest, prepare_examples, seed_all, train
 from brag.learning import barrier, metrics, rollout
-from brag.market import ROOT, load_data, prepare
+from brag.market import INDICATORS, ROOT, load_data, prepare
 from brag.networks import ActorCritic, Settings, state_stats
 from brag.portfolio import Portfolio
 from brag.projection import DrawdownCBF
@@ -37,19 +39,21 @@ def synthetic_market():
 
 class ReleaseTests(unittest.TestCase):
     def test_fixed_checkpoint(self):
-        config = json.loads((ROOT / "configs/dji.json").read_text())
-        ref = json.loads((ROOT / "reference/dji_seed45.json").read_text())
-        path = ROOT / "checkpoints/dji_seed45.pt"
+        config = json.loads((ROOT / "configs/default.json").read_text())
+        ref = json.loads((ROOT / "reference/checksums.json").read_text())
+        path = ROOT / "checkpoints/policy.pt"
         self.assertEqual(digest(path), ref["checkpoint_sha256"])
         ck = torch.load(path, map_location="cpu", weights_only=True)
         for key in ("tickers", "settings", "seed"):
             self.assertEqual(ck["config"][key], config[key])
         self.assertEqual(config["refit_episodes"], ck["config"]["episodes"])
-        net = ActorCritic((torch.zeros(301), torch.ones(301)), 30, Settings(**config["settings"]))
+        n = len(config["tickers"])
+        size = 1 + (2 + len(INDICATORS)) * n
+        net = ActorCritic((torch.zeros(size), torch.ones(size)), n, Settings(**config["settings"]))
         net.load_state_dict(ck["policy"], strict=True)
         net.eval()
-        action, *_ = net.propose(np.zeros(301), deterministic=True)
-        self.assertEqual(action.shape, (30,))
+        action, *_ = net.propose(np.zeros(size), deterministic=True)
+        self.assertEqual(action.shape, (n,))
         self.assertTrue((np.abs(action) <= 100).all())
 
     def test_downloader_contract(self):
@@ -84,11 +88,13 @@ class ReleaseTests(unittest.TestCase):
             path = Path(tmp)
             market = prepare(synthetic_market())
             config = Settings(hidden=8, epochs=1, disc_hidden=8, disc_epochs=1)
-            demos = prepare_examples("Dow30", market, 45, 1, 0, path / "cache")
-            cached = prepare_examples("Dow30", market, 45, 1, 0, path / "cache")
+            demos = prepare_examples("synthetic", market, 45, 1, 0, path / "cache")
+            cached = prepare_examples("synthetic", market, 45, 1, 0, path / "cache")
             np.testing.assert_array_equal(cached[1].actions, demos[1].actions)
-            checkpoint = train("Dow30", market, demos, config, 45, 1, 1, path / "fit")
-            fixed = train("Dow30", market, demos, config, 45, 1, 1, path / "fixed", fixed=(1, 1))
+            checkpoint = train("synthetic", market, demos, config, 45, 1, 1, path / "fit")
+            fixed = train(
+                "synthetic", market, demos, config, 45, 1, 1, path / "fixed", fixed=(1, 1)
+            )
             policy = ActorCritic(state_stats(market), 2, config)
             policy.load_state_dict(torch.load(checkpoint, weights_only=True)["policy"])
             fixed_state = torch.load(fixed, weights_only=True)["policy"]
@@ -103,8 +109,55 @@ class ReleaseTests(unittest.TestCase):
             write_chart(trajectory.records, risk.maximum, chart)
             root = ET.parse(chart).getroot()
             self.assertEqual(len(root.findall(".//{*}polyline")), 2)
-            self.assertEqual(len(root.findall(".//{*}circle")), 1 + report["infeasible"])
+            self.assertFalse(root.findall(".//{*}circle"))
+            self.assertNotIn("infeasible", chart.read_text().lower())
             self.assertEqual(report["infeasible"], report["post_cbf"])
+
+    def test_custom_basket_cli(self):
+        """A policy trained with a different basket retains its own ticker order."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            data = path / "prices.csv"
+            frame = synthetic_market()
+            extra = frame.iloc[-10:].copy()
+            extra["date"] = extra.date.str.replace("2023", "2024")
+            panel = pd.concat([frame, extra]).replace({"tic": {"AAA": "0050", "BBB": "NA"}})
+            panel.to_csv(data, index=False)
+            fit, out = path / "model", path / "test"
+            train_args = [
+                "brag",
+                "train",
+                "--data",
+                str(data),
+                "--out",
+                str(fit),
+                "--cache",
+                str(path / "cache"),
+            ]
+            with patch.object(sys, "argv", train_args):
+                main()
+            eval_args = [
+                "brag",
+                "evaluate",
+                "--data",
+                str(data),
+                "--out",
+                str(out),
+                "--checkpoint",
+                str(fit / "policy.pt"),
+            ]
+            with patch.object(sys, "argv", eval_args):
+                main()
+            self.assertEqual(
+                json.loads((fit / "config.json").read_text())["tickers"], ["0050", "NA"]
+            )
+            self.assertEqual(json.loads((out / "evaluation.json").read_text())["data"]["dates"], 5)
+            self.assertEqual(list(pd.read_csv(out / "filled.csv").columns), ["date", "0050", "NA"])
+            panel.replace({"tic": {"NA": "OTHER"}}).to_csv(data, index=False)
+            eval_args[eval_args.index("--out") + 1] = str(path / "invalid")
+            with patch.object(sys, "argv", eval_args):
+                with self.assertRaisesRegex(ValueError, "CSV tickers"):
+                    main()
 
     def test_binary_cover_matches_exhaustive_search(self):
         rng = np.random.default_rng(45)
