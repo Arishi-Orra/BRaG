@@ -7,7 +7,7 @@ import numpy as np
 
 
 def write_chart(rows, maximum: float, output: Path):
-    """Show returns, drawdown and the dates on which Eq. 16 had no solution."""
+    """Draw portfolio returns and drawdown on a shared trading calendar."""
     wealth = np.r_[rows.value.iloc[0], rows.next_value.to_numpy()]
     returns = 100 * (wealth / wealth[0] - 1)
     drawdown = 100 * np.r_[0.0, rows.drawdown.to_numpy()]
@@ -17,7 +17,7 @@ def write_chart(rows, maximum: float, output: Path):
     parts = [
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 565" role="img">',
         "<title>BRaG portfolio return and realized drawdown</title>",
-        "<desc>Dots mark decisions where the predicted barrier was infeasible.</desc>",
+        "<desc>Cumulative return and drawdown over the evaluation period.</desc>",
         '<rect width="1000" height="565" fill="#f9fafb"/>',
         '<g font-family="system-ui, sans-serif" fill="#152c40">',
     ]
@@ -39,9 +39,8 @@ def write_chart(rows, maximum: float, output: Path):
             f'<polyline fill="none" points="{points}" stroke="{color}" '
             'stroke-width="2.2" stroke-linejoin="round"/>'
         )
-        return y
 
-    label(36, 40, "BRaG   /   DJI", 22, bold=700)
+    label(36, 40, "BRaG", 22, bold=700)
     label(955, 40, f"{len(rows)} decisions    ·    {dates[0]} to {dates[-1]}", anchor="end")
     label(88, 90, f"Cumulative return    {returns[-1]:+.2f}%", 18, bold=600)
     levels = np.arange(
@@ -50,15 +49,7 @@ def write_chart(rows, maximum: float, output: Path):
     # Limit tick density even for a very large move.
     if len(levels) > 9:
         levels = np.linspace(levels[0], levels[-1], 7)
-    y = plot(returns, levels, 116, 292, "#087c71")
-    events = np.flatnonzero(rows["filter"].eq("infeasible").to_numpy())
-    for i in events:
-        parts.append(
-            f'<circle cx="{x[i]:.2f}" cy="{y[i]:.2f}" r="3" fill="#bc5319">'
-            f"<title>Infeasible decision on {escape(dates[i])}</title></circle>"
-        )
-    parts.append('<circle cx="735" cy="84" r="4" fill="#bc5319"/>')
-    label(748, 89, f"Infeasible decisions ({len(events)})")
+    plot(returns, levels, 116, 292, "#087c71")
     label(88, 347, f"Maximum drawdown    {drawdown.max():.2f}%", 18, bold=600)
     bound = max(maximum * 100, 5 * np.ceil(drawdown.max() / 5))
     plot(drawdown, np.linspace(0, bound, 5), 490, 375, "#365b99")

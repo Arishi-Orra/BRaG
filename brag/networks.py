@@ -14,7 +14,7 @@ from brag.portfolio import HMAX, INITIAL_CASH
 
 @dataclass(frozen=True)
 class Settings:
-    """Defaults for the PPO expert. The BRaG policy uses configs/dji.json."""
+    """Defaults for the PPO expert. The BRaG policy uses configs/default.json."""
 
     hidden: int = 64
     layers: int = 2

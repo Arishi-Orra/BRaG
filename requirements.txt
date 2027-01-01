@@ -1,4 +1,4 @@
-# CPython 3.12, CPU
+# BRaG dependencies for CPython 3.12 on CPU
 numpy==1.26.4
 pandas==2.3.3
 scipy==1.16.3

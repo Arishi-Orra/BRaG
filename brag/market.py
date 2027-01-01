@@ -128,24 +128,34 @@ def prepare(frame, window=20, kappa=1.0):
     )
 
 
-def load_data(path, tickers, *, include_test=False, window=20, kappa=1.0):
-    """Read the study panel. Exclude holdout rows before computing training features."""
-    df = pd.read_csv(path, usecols=["date", "tic", "close", "high", "low"])
+def load_data(path, tickers=None, *, include_test=False, window=20, kappa=1.0):
+    """Infer training symbols before the holdout. At evaluation, enforce checkpoint order."""
+    df = pd.read_csv(
+        path,
+        usecols=["date", "tic", "close", "high", "low"],
+        dtype={"tic": str},
+        keep_default_na=False,
+    )
     df["date"] = pd.to_datetime(df["date"], format="%Y-%m-%d", errors="raise").dt.strftime(
         "%Y-%m-%d"
     )
     end = "2025-09-29" if include_test else "2023-12-31"
     df = df.loc[df.date.between("2010-01-01", end)]
-    if sorted(df.tic.unique()) != list(tickers):
+    if df.empty or df.tic.str.strip().eq("").any():
+        raise ValueError("Expected dated prices with a ticker for each row")
+    for field in ("close", "high", "low"):
+        df[field] = pd.to_numeric(df[field], errors="coerce")
+    symbols = sorted(df.tic.unique())
+    if tickers is not None and symbols != list(tickers):
         raise ValueError(
-            "CSV ticker universe differs from the fixed study universe in configs/dji.json"
+            "CSV tickers must match the checkpoint. Train a new policy for this basket."
         )
     if include_test:
-        dates = sorted(df.loc[df.date >= "2024-01-01", "date"].unique())
-        if len(dates) != 437 or dates[0] != "2024-01-02" or dates[-1] != end:
-            raise ValueError("Expected all 437 test closes from 2024-01-02 through 2025-09-29")
-        available = df[df.date >= "2024-01-01"].groupby("tic").close.max()
-        if len(available) != len(tickers) or not (available > 0).all():
+        test = df.loc[df.date >= "2024-01-01"]
+        if test.date.nunique() < 2:
+            raise ValueError("Provide at least two trading dates in the test period")
+        valid = test.loc[np.isfinite(test.close) & (test.close > 0), "tic"]
+        if set(valid) != set(symbols):
             raise ValueError("At least one test ticker has no valid prices")
     return prepare(df, window, kappa)
 

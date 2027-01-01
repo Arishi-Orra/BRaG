@@ -1,0 +1,11 @@
+{
+  "checkpoint_sha256": "e8d0ebe1e9137b7237cc72af84df500e35b9226a916dac3c2d9ee3ca37e3df45",
+  "development_fingerprint": "48d168ce0e1a8a413def0a2148d5824a250f24a3a43c83c471691e8792f920df",
+  "test_fingerprint": "de858b6ffa850bb051cb9d019ef1674b86b14b32c413f42bb9ad27c9ed6e4dde",
+  "trace_sha256": {
+    "requested.csv": "45931c0abe52dbf632871ab6cab23a4568fb0411b13cb8fba6672e94afd2332b",
+    "filled.csv": "ad522cb28e43a7fde11ab765b8c8e794ed2a84beb9fb3170e6a15ec0cd74bb55",
+    "transitions.csv": "d45a602cc7aa4e5e3c1e1ab4d6a8d3d95ebc0125932e638dbcb4c9d3a623882b"
+  },
+  "metrics_sha256": "61dcf4d662712e91b8d3a5521aa3c7e56cbc5407bdbdeffd98eff9afd8af3609"
+}

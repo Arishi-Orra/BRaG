@@ -1,8 +1,9 @@
-"""Command line entry point for the DJI replication."""
+"""Train or evaluate a BRaG portfolio policy."""
 
 import argparse
 import json
 import os
+from hashlib import sha256
 from pathlib import Path
 
 # The original experiment used one CPU thread. Set this before importing BLAS.
@@ -22,7 +23,7 @@ def arguments():
     train.add_argument(
         "--select",
         action="store_true",
-        help="Repeat chronological episode selection instead of using five plus five",
+        help="Choose the number of episodes on the validation periods",
     )
     train.add_argument(
         "--cache", type=Path, default=Path("runs/cache"), help="Verified demonstration cache"
@@ -31,8 +32,8 @@ def arguments():
     evaluate.add_argument(
         "--checkpoint",
         type=Path,
-        default=Path("checkpoints/dji_seed45.pt"),
-        help="PyTorch checkpoint (default: bundled seed 45)",
+        default=Path("checkpoints/policy.pt"),
+        help="PyTorch checkpoint (default: bundled policy)",
     )
     evaluate.add_argument(
         "--verify",
@@ -40,7 +41,9 @@ def arguments():
         help="Require the reference checkpoint, both data fingerprints and all traces",
     )
     for mode, name in [(train, "fit"), (evaluate, "test")]:
-        mode.add_argument("--data", type=Path, default=Path("data/dji.csv"), help="Long-format CSV")
+        mode.add_argument(
+            "--data", type=Path, default=Path("data/prices.csv"), help="Long-format CSV"
+        )
         mode.add_argument(
             "--out", type=Path, default=Path("runs") / name, help="New output directory"
         )
@@ -63,17 +66,21 @@ def main():
     if args.mode == "evaluate":
         report = evaluate(args.checkpoint, args.data, args.out, verify=args.verify)
         print(json.dumps(report["metrics"], indent=2))
-        print("Reference checks", report["matches_reference"])
+        if args.verify:
+            print("Reference checks", report["matches_reference"])
         print(f"Evaluation written to {args.out}")
         return
 
-    cfg = json.loads((ROOT / "configs/dji.json").read_text())
+    cfg = json.loads((ROOT / "configs/default.json").read_text())
     seed = cfg["seed"]
     net = Settings(**cfg["settings"])
-    dev = load_data(args.data, cfg["tickers"], window=net.window, kappa=net.kappa)
-    demos = prepare_examples("Dow30", dev, seed, cfg["expert_episodes"], 0, args.cache)
+    dev = load_data(args.data, window=net.window, kappa=net.kappa)
+    # Separate demonstrations by ticker universe, without reading holdout rows.
+    basket = sha256(json.dumps(dev.tickers).encode()).hexdigest()[:16]
+    name = "default" if list(dev.tickers) == cfg["tickers"] else f"basket-{basket}"
+    demos = prepare_examples(name, dev, seed, cfg["expert_episodes"], 0, args.cache)
     checkpoint = train(
-        "Dow30",
+        name,
         dev,
         demos,
         net,
