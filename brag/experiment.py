@@ -164,25 +164,26 @@ def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def metric_digest(values):
+    """Use a consistent numeric precision for the optional replay check."""
+    normalized = {k: format(v, ".10g") if v is not None else None for k, v in values.items()}
+    return hashlib.sha256(json.dumps(normalized, sort_keys=True).encode()).hexdigest()
+
+
 def evaluate(checkpoint, data, out, *, verify=False):
     """Replay a frozen policy. Record input, weight and trace provenance separately."""
-    reference = json.loads((ROOT / "reference/dji_seed45.json").read_text())
-    config = json.loads((ROOT / "configs/dji.json").read_text())
+    reference = json.loads((ROOT / "reference/checksums.json").read_text())
     checkpoint = Path(checkpoint)
     checksum = digest(checkpoint)
     if (
-        checkpoint.resolve() == (ROOT / "checkpoints/dji_seed45.pt").resolve()
+        checkpoint.resolve() == (ROOT / "checkpoints/policy.pt").resolve()
         and checksum != reference["checkpoint_sha256"]
     ):
         raise ValueError("Bundled weights failed SHA-256 verification")
     ck = torch.load(checkpoint, map_location="cpu", weights_only=True)
     meta = ck["config"]
-    if (
-        meta.get("version") != ARTIFACT_VERSION
-        or meta["market"] != "Dow30"
-        or config["tickers"] != meta["tickers"]
-    ):
-        raise ValueError("Checkpoint and study universe are incompatible")
+    if meta.get("version") != ARTIFACT_VERSION or not meta.get("tickers"):
+        raise ValueError("Unsupported checkpoint format or missing tickers")
     cfg = Settings(**meta["settings"])
     seed_all(meta["seed"])
     market = load_data(data, meta["tickers"], include_test=True, window=cfg.window, kappa=cfg.kappa)
@@ -198,10 +199,6 @@ def evaluate(checkpoint, data, out, *, verify=False):
         raise ValueError(
             f"Strict replay requires the archived inputs and checkpoint. Matches: {checks}"
         )
-    if not checks["development"] or not checks["test"]:
-        print("Data differ from the study snapshot. This is a new backtest.", flush=True)
-    if before != meta["development"]:
-        print("The checkpoint was trained on a different data revision.", flush=True)
     # State normalization is part of the checkpoint and is restored by load_state_dict.
     policy = ActorCritic(state_stats(dev), len(market.tickers), cfg)
     policy.load_state_dict(ck["policy"], strict=True)
@@ -219,10 +216,7 @@ def evaluate(checkpoint, data, out, *, verify=False):
     write_chart(path.records, cbf.maximum, out / "performance.svg")
     traces = {file: digest(out / file) for file in reference["trace_sha256"]}
     checks["traces"] = traces == reference["trace_sha256"]
-    checks["metrics"] = all(
-        result[k] is not None and np.isclose(result[k], v, rtol=1e-10, atol=1e-10)
-        for k, v in reference["metrics"].items()
-    )
+    checks["metrics"] = metric_digest(result) == reference["metrics_sha256"]
     report = {
         "seed": meta["seed"],
         "market": meta["market"],
@@ -231,7 +225,8 @@ def evaluate(checkpoint, data, out, *, verify=False):
         "test_fingerprint": after,
         "checkpoint_sha256": checksum,
         "trace_sha256": traces,
-        "matches_reference": checks,
+        "training_data_match": before == meta["development"],
+        "matches_reference": checks if verify else None,
         "metrics": result,
     }
     save_json(out / "evaluation.json", report)
