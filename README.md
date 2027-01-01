@@ -21,14 +21,26 @@ The tests use synthetic prices and run offline after installation.
 
 ## Training
 
-Choose the ticker symbols you want to trade. The downloader fetches adjusted daily prices from Yahoo Finance. Training reads the symbols from the CSV and saves their order in the checkpoint.
+To train from scratch with the [default configuration](configs/default.json), run the following commands from the repository root. The downloader builds daily prices from quotes and corporate actions using float32 dividend factors.
 
 ```bash
-python download.py --tickers AAPL MSFT NVDA --out data/prices.csv
+python download.py --out data/prices.csv
 python -m brag train --data data/prices.csv --out runs/fit
 ```
 
-To use the example basket in [configs/default.json](configs/default.json), omit `--tickers`. You can also [supply your own CSV](docs/replication.md#price-data).
+The training command rebuilds the expert demonstrations and initializes a new policy. The bundled checkpoint is used only for evaluation.
+
+### Custom tickers
+
+Pass symbols to the downloader or [supply your own CSV](docs/replication.md#csv-format). Training records the ticker order in the new checkpoint.
+
+```bash
+python download.py --tickers AAPL MSFT NVDA --out data/custom.csv
+python -m brag train --data data/custom.csv --out runs/custom
+python -m brag evaluate --data data/custom.csv --checkpoint runs/custom/policy.pt --out runs/custom-test
+```
+
+### Optional episode selection
 
 To choose the number of training episodes using the validation periods, add `--select`.
 
@@ -44,11 +56,10 @@ Use the same tickers for training and evaluation. To evaluate the policy you jus
 python -m brag evaluate --data data/prices.csv --checkpoint runs/fit/policy.pt --out runs/test
 ```
 
-The bundled [example policy](checkpoints/policy.pt) expects the default basket. To try it without training, run
+The bundled [example policy](checkpoints/policy.pt) uses the default basket and the same adjustment method. Use the default CSV from the training instructions to check it against the [reference checksums](reference/checksums.json).
 
 ```bash
-python download.py --out data/example.csv
-python -m brag evaluate --data data/example.csv --out runs/example
+python -m brag evaluate --data data/prices.csv --verify --out runs/example
 ```
 
 Use a new output directory for each run. See the [configuration guide](docs/replication.md) for the data format, chronological splits and verification options.
