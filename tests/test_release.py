@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,7 +23,7 @@ from brag.networks import ActorCritic, Settings, state_stats
 from brag.portfolio import Portfolio
 from brag.projection import DrawdownCBF
 from brag.report import write_chart
-from download import END, START, download, symbols
+from download import ADJUSTMENT_DATE, END, START, adjustment_date, download, normalize, symbols
 from tests.projection_check import verify_projection
 
 
@@ -47,6 +48,7 @@ class ReleaseTests(unittest.TestCase):
         for key in ("tickers", "settings", "seed"):
             self.assertEqual(ck["config"][key], config[key])
         self.assertEqual(config["refit_episodes"], ck["config"]["episodes"])
+        self.assertEqual(ck["config"]["development"], ref["development_fingerprint"])
         n = len(config["tickers"])
         size = 1 + (2 + len(INDICATORS)) * n
         net = ActorCritic((torch.zeros(size), torch.ones(size)), n, Settings(**config["settings"]))
@@ -58,18 +60,101 @@ class ReleaseTests(unittest.TestCase):
 
     def test_downloader_contract(self):
         times = pd.DatetimeIndex(["2010-01-04", "2010-01-05"])
-        frame = pd.DataFrame({"Close": [10, 11], "High": [11, 12], "Low": [9, 10]}, index=times)
+        frame = pd.DataFrame(
+            {
+                "Close": [10, 11],
+                "High": [11, 12],
+                "Low": [9, 10],
+                "Open": [10, 10],
+                "Dividends": 0.0,
+                "Stock Splits": 0.0,
+            },
+            index=times,
+        )
         mock_data = pd.concat({"BBB": frame, "AAA": frame}, axis=1)
         with patch("yfinance.download", return_value=mock_data) as client:
             result = download(symbols(["bbb,aaa"]), START, END)
         self.assertEqual(result.tic.tolist(), ["AAA", "BBB", "AAA", "BBB"])
-        self.assertEqual(client.call_args.kwargs["end"], "2025-09-30")
-        self.assertTrue(client.call_args.kwargs["auto_adjust"])
+        args = client.call_args.kwargs
+        self.assertGreater(date.fromisoformat(args["end"]), max(date.today(), ADJUSTMENT_DATE))
+        self.assertFalse(args["auto_adjust"])
+        self.assertFalse(args["back_adjust"])
+        self.assertFalse(args["repair"])
+        self.assertTrue(args["actions"])
+        self.assertEqual(list(result.columns), ["date", "tic", "close", "high", "low", "open"])
         with self.assertRaises(ValueError):
             symbols(["AAPL", "aapl"])
         with patch("time.sleep"), patch("yfinance.download", return_value=mock_data):
             with self.assertRaisesRegex(RuntimeError, "CCC"):
                 download(["AAA", "CCC"], START, END)
+
+    def test_adjustment_window_and_split_units(self):
+        # A dividend on the cutoff affects earlier prices. A later dividend
+        # is excluded, while splits after the cutoff still change quote units.
+        times = pd.to_datetime(
+            ["2025-09-26", "2025-09-29", "2025-10-17", "2025-10-20", "2025-11-03"]
+        )
+        raw = pd.DataFrame(
+            {
+                "Open": 9.0,
+                "Close": 10.0,
+                "High": 12.0,
+                "Low": 8.0,
+                "Stock Splits": [0, 2, 0, 4, 0.5],
+                "Dividends": [2, 5, 2.5, 5, 0],
+                "Adj Close": [101, 102, 103, 104, 105],
+            },
+            index=times,
+        )
+        out = normalize(raw.iloc[::-1], "AAA")
+        self.assertEqual(out.date.tolist(), ["2025-09-26", "2025-09-29"])
+        np.testing.assert_array_equal(out.close, [7.5, 15.0])
+        np.testing.assert_array_equal(out.high, [9.0, 18.0])
+        np.testing.assert_array_equal(out.low, [6.0, 12.0])
+        np.testing.assert_array_equal(out.open, [6.75, 13.5])
+        pd.testing.assert_frame_equal(out, normalize(raw.drop(columns=["Adj Close"]), "AAA"))
+        np.testing.assert_array_equal(normalize(raw, "AAA", as_of=END).close, [10.0, 20.0])
+
+    def test_factor_precision(self):
+        # The fixture distinguishes cumulative float32 multiplication from a
+        # single float32 cast at the end of a float64 accumulation.
+        raw = pd.DataFrame(
+            {
+                "Open": 79.0,
+                "Close": 79.23,
+                "High": 80.0,
+                "Low": 78.5,
+                "Stock Splits": 0.0,
+                "Dividends": 0.37,
+            },
+            index=pd.date_range("2024-03-01", periods=11),
+        )
+        out = normalize(raw, "AAA")
+        self.assertEqual(out.close.iloc[0], 75.6067886352539)
+        self.assertEqual(out.close.iloc[-1], 79.2300033569336)
+        self.assertEqual(len(out), 11)
+
+    def test_adjustment_guards(self):
+        other = date(2021, 1, 8)
+        self.assertEqual(adjustment_date(other, None), other)
+        self.assertEqual(adjustment_date(END, None), ADJUSTMENT_DATE)
+        with self.assertRaisesRegex(ValueError, "adjustment date"):
+            adjustment_date(END, other)
+        bad = pd.DataFrame(
+            {
+                "Close": [10, 11],
+                "Open": 10,
+                "High": 12,
+                "Low": 9,
+                "Dividends": [0, 10],
+                "Stock Splits": 0,
+            },
+            index=pd.to_datetime(["2021-01-05", "2021-01-06"]),
+        )
+        with self.assertRaisesRegex(ValueError, "cash distribution"):
+            normalize(bad, "AAA")
+        with self.assertRaisesRegex(ValueError, "corporate action"):
+            normalize(bad.drop(columns=["Dividends"]), "AAA")
 
     def test_holdout_is_excluded_before_training(self):
         with tempfile.TemporaryDirectory() as tmp:
